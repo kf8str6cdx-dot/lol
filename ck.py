@@ -2,6 +2,10 @@ import streamlit as st
 import pandas as pd
 import os
 
+# --- 🔒 관리자 비밀번호 설정 ---
+# 이 곳의 "1234"를 조장님만 아는 비밀번호로 변경하세요!
+ADMIN_PASSWORD = "1234"
+
 # 데이터 저장용 파일 이름
 FILE_NAME = "lol_dynamic_points.csv"
 
@@ -27,7 +31,7 @@ def load_data():
 def save_data(df):
     df.to_csv(FILE_NAME, index=False)
 
-# 2. 랭킹 표 출력을 위한 헬퍼 함수 (에러 완벽 차단)
+# 2. 랭킹 표 출력을 위한 헬퍼 함수
 def display_ranking(df_source, prefix="Total"):
     if df_source.empty:
         st.info("데이터가 없습니다. 선수를 추가해주세요.")
@@ -35,19 +39,16 @@ def display_ranking(df_source, prefix="Total"):
 
     df_display = df_source.copy()
     
-    # 해당 모드(Today or Total)의 승/패 합산
     matches = df_display[f'{prefix}_Wins'] + df_display[f'{prefix}_Losses']
     
-    # ⭐ ZeroDivisionError 방지: 승률을 먼저 0으로 채우고, 경기 수가 1판 이상인 사람만 계산
+    # ZeroDivisionError 방지
     df_display['Win Rate'] = 0.0 
     mask = matches > 0 
     df_display.loc[mask, 'Win Rate'] = (df_display.loc[mask, f'{prefix}_Wins'] / matches[mask]) * 100
     
-    # 포인트 기준 내림차순 정렬
     df_display = df_display.sort_values(by=f"{prefix}_Points", ascending=False).reset_index(drop=True)
     df_display.insert(0, 'Rank', df_display.index + 1)
     
-    # 출력용 데이터프레임 조립
     df_out = df_display[['Rank', 'Player', f'{prefix}_Points', f'{prefix}_Wins', f'{prefix}_Losses', 'Win Rate']]
     
     st.dataframe(
@@ -74,7 +75,7 @@ df = st.session_state.df
 
 # --- 좌측 사이드바: 선수 관리 및 초기화 ---
 with st.sidebar:
-    st.header("👤 선수 명단 관리")
+    st.header("👤 선수 명단 추가")
     new_player = st.text_input("새로운 선수 이름")
     if st.button("선수 추가"):
         if new_player and new_player not in df["Player"].values:
@@ -91,39 +92,55 @@ with st.sidebar:
             
     st.divider()
     
-    st.subheader("🌙 하루 마감 (Today 리셋)")
-    if st.button("오늘 기록 0점으로 초기화", help="누적 기록은 유지하고 오늘의 스코어만 0으로 만듭니다."):
-        st.session_state.df["Today_Points"] = 0.0
-        st.session_state.df["Today_Wins"] = 0
-        st.session_state.df["Today_Losses"] = 0
-        save_data(st.session_state.df)
-        st.success("오늘의 기록이 초기화되었습니다! (누적 기록 유지)")
-        st.rerun()
-
-    st.divider()
+    # ==========================================
+    # 🔒 관리자 전용 구역 (비밀번호 입력)
+    # ==========================================
+    st.subheader("🔐 관리자 전용 메뉴")
+    entered_password = st.text_input("관리자 비밀번호를 입력하세요", type="password")
     
-    st.subheader("⚠️ 위험 구역 (전체 Reset)")
-    with st.expander("전체 전적 초기화 메뉴"):
-        st.error("오늘 기록과 누적 기록이 모두 0으로 초기화됩니다!")
-        if st.checkbox("위험성을 인지했습니다."):
-            if st.button("🚨 전체 전적 초기화", type="primary", use_container_width=True):
-                st.session_state.df["Total_Points"] = 0.0
-                st.session_state.df["Total_Wins"] = 0
-                st.session_state.df["Total_Losses"] = 0
-                st.session_state.df["Today_Points"] = 0.0
-                st.session_state.df["Today_Wins"] = 0
-                st.session_state.df["Today_Losses"] = 0
-                save_data(st.session_state.df)
-                st.success("모든 선수의 전적이 0으로 초기화되었습니다!")
-                st.rerun()
-                
-    st.divider()
-    st.subheader("명단 삭제")
-    delete_player = st.selectbox("삭제할 선수 선택", ["선택하세요"] + df["Player"].tolist())
-    if st.button("선수 삭제") and delete_player != "선택하세요":
-        st.session_state.df = df[df["Player"] != delete_player]
-        save_data(st.session_state.df)
-        st.rerun()
+    if entered_password == ADMIN_PASSWORD:
+        st.success("✅ 관리자 권한 확인됨")
+        
+        # 1. 하루 마감 메뉴
+        st.subheader("🌙 하루 마감 (Today 리셋)")
+        if st.button("오늘 기록 0점으로 초기화", help="누적 기록은 유지하고 오늘의 스코어만 0으로 만듭니다."):
+            st.session_state.df["Today_Points"] = 0.0
+            st.session_state.df["Today_Wins"] = 0
+            st.session_state.df["Today_Losses"] = 0
+            save_data(st.session_state.df)
+            st.success("오늘의 기록이 초기화되었습니다! (누적 기록 유지)")
+            st.rerun()
+
+        st.divider()
+        
+        # 2. 명단 삭제 메뉴
+        st.subheader("🗑️ 명단 삭제")
+        delete_player = st.selectbox("삭제할 선수 선택", ["선택하세요"] + df["Player"].tolist())
+        if st.button("선수 삭제") and delete_player != "선택하세요":
+            st.session_state.df = df[df["Player"] != delete_player]
+            save_data(st.session_state.df)
+            st.rerun()
+            
+        st.divider()
+        
+        # 3. 전체 전적 초기화 (위험 구역)
+        st.subheader("⚠️ 위험 구역 (전체 Reset)")
+        with st.expander("전체 전적 초기화 메뉴"):
+            st.error("오늘 기록과 누적 기록이 모두 0으로 초기화됩니다!")
+            if st.checkbox("위험성을 인지했습니다."):
+                if st.button("🚨 전체 전적 초기화", type="primary", use_container_width=True):
+                    st.session_state.df["Total_Points"] = 0.0
+                    st.session_state.df["Total_Wins"] = 0
+                    st.session_state.df["Total_Losses"] = 0
+                    st.session_state.df["Today_Points"] = 0.0
+                    st.session_state.df["Today_Wins"] = 0
+                    st.session_state.df["Today_Losses"] = 0
+                    save_data(st.session_state.df)
+                    st.success("모든 선수의 전적이 0으로 초기화되었습니다!")
+                    st.rerun()
+                    
+    elif entered_password != "":
+        st.error("❌ 비밀번호가 일치하지 않습니다.")
 
 
 # --- 메인 화면: 랭킹 및 경기 입력 ---
