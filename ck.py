@@ -4,7 +4,7 @@ import os
 
 # --- 🔒 관리자 비밀번호 설정 ---
 # 이 곳의 "1234"를 조장님만 아는 비밀번호로 변경하세요!
-ADMIN_PASSWORD = "1234"
+ADMIN_PASSWORD = "0805"
 
 # 데이터 저장용 파일 이름
 FILE_NAME = "lol_dynamic_points.csv"
