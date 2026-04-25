@@ -9,7 +9,6 @@ FILE_NAME = "lol_dynamic_points.csv"
 def load_data():
     if os.path.exists(FILE_NAME):
         df = pd.read_csv(FILE_NAME)
-        # 이전 버전(Points만 있던 시절) 데이터가 있다면 새로운 구조(Today/Total)로 마이그레이션
         if 'Total_Points' not in df.columns:
             df['Total_Points'] = df['Points'].astype(float) if 'Points' in df.columns else 0.0
             df['Total_Wins'] = df['Wins'] if 'Wins' in df.columns else 0
@@ -20,7 +19,6 @@ def load_data():
             df = df.drop(columns=['Points', 'Wins', 'Losses'], errors='ignore')
         return df
     else:
-        # 새로운 구조의 빈 데이터프레임 생성
         return pd.DataFrame(columns=[
             "Player", "Total_Points", "Total_Wins", "Total_Losses",
             "Today_Points", "Today_Wins", "Today_Losses"
@@ -29,8 +27,7 @@ def load_data():
 def save_data(df):
     df.to_csv(FILE_NAME, index=False)
 
-# 랭킹 표 출력을 위한 헬퍼 함수
-# 랭킹 표 출력을 위한 헬퍼 함수
+# 2. 랭킹 표 출력을 위한 헬퍼 함수 (에러 완벽 차단)
 def display_ranking(df_source, prefix="Total"):
     if df_source.empty:
         st.info("데이터가 없습니다. 선수를 추가해주세요.")
@@ -38,12 +35,13 @@ def display_ranking(df_source, prefix="Total"):
 
     df_display = df_source.copy()
     
-    # 해당 모드(Today or Total)의 승/패 합산 및 승률 계산
+    # 해당 모드(Today or Total)의 승/패 합산
     matches = df_display[f'{prefix}_Wins'] + df_display[f'{prefix}_Losses']
     
-    # ⭐ 수정된 부분: 0으로 나누는 에러 방지 (0을 임시로 1로 바꿔서 계산)
-    safe_matches = matches.replace(0, 1) 
-    df_display['Win Rate'] = (df_display[f'{prefix}_Wins'] / safe_matches * 100).fillna(0)
+    # ⭐ ZeroDivisionError 방지: 승률을 먼저 0으로 채우고, 경기 수가 1판 이상인 사람만 계산
+    df_display['Win Rate'] = 0.0 
+    mask = matches > 0 
+    df_display.loc[mask, 'Win Rate'] = (df_display.loc[mask, f'{prefix}_Wins'] / matches[mask]) * 100
     
     # 포인트 기준 내림차순 정렬
     df_display = df_display.sort_values(by=f"{prefix}_Points", ascending=False).reset_index(drop=True)
@@ -65,38 +63,10 @@ def display_ranking(df_source, prefix="Total"):
             "Win Rate": st.column_config.ProgressColumn("승률", format="%.1f %%", min_value=0, max_value=100)
         }
     )
-    df_display = df_source.copy()
-    
-    # 해당 모드(Today or Total)의 승/패 합산 및 승률 계산
-    matches = df_display[f'{prefix}_Wins'] + df_display[f'{prefix}_Losses']
-    df_display['Win Rate'] = (df_display[f'{prefix}_Wins'] / matches * 100).fillna(0)
-    
-    # 포인트 기준 내림차순 정렬
-    df_display = df_display.sort_values(by=f"{prefix}_Points", ascending=False).reset_index(drop=True)
-    df_display.insert(0, 'Rank', df_display.index + 1)
-    
-    # 출력용 데이터프레임 조립
-    df_out = df_display[['Rank', 'Player', f'{prefix}_Points', f'{prefix}_Wins', f'{prefix}_Losses', 'Win Rate']]
-    
-    st.dataframe(
-        df_out,
-        hide_index=True,
-        use_container_width=True,
-        column_config={
-            "Rank": st.column_config.NumberColumn("순위", format="%d위"),
-            "Player": st.column_config.TextColumn("소환사명", width="medium"),
-            f"{prefix}_Points": st.column_config.NumberColumn("LP (포인트)", format="%.1f 점"),
-            f"{prefix}_Wins": st.column_config.NumberColumn("승리", format="%d W"),
-            f"{prefix}_Losses": st.column_config.NumberColumn("패배", format="%d L"),
-            "Win Rate": st.column_config.ProgressColumn("승률", format="%.1f %%", min_value=0, max_value=100)
-        }
-    )
-
 
 st.set_page_config(page_title="🔥 롤 내전 통합 관리 시스템", layout="wide")
 st.title("🎮 롤 내전 커스텀 랭킹 시스템")
 
-# 세션 상태 초기화
 if 'df' not in st.session_state:
     st.session_state.df = load_data()
 
@@ -121,7 +91,6 @@ with st.sidebar:
             
     st.divider()
     
-    # --- 오늘의 기록 마감 버튼 ---
     st.subheader("🌙 하루 마감 (Today 리셋)")
     if st.button("오늘 기록 0점으로 초기화", help="누적 기록은 유지하고 오늘의 스코어만 0으로 만듭니다."):
         st.session_state.df["Today_Points"] = 0.0
@@ -162,13 +131,9 @@ col_rank, col_input = st.columns([1.2, 1])
 
 with col_rank:
     st.subheader("🏆 실시간 랭킹보드")
-    
-    # 탭(Tab)을 생성하여 전체 랭킹과 오늘 랭킹을 분리
     tab1, tab2 = st.tabs(["🌟 전체 누적 랭킹", "🔥 오늘(Daily) 랭킹"])
-    
     with tab1:
         display_ranking(st.session_state.df, prefix="Total")
-        
     with tab2:
         display_ranking(st.session_state.df, prefix="Today")
 
@@ -180,8 +145,7 @@ with col_input:
     
     match_point = st.number_input(
         "부여할 포인트 (감점은 - 입력)", 
-        value=0.0, step=0.5, format="%.1f",
-        help="예: 1.5점 부여 시 1.5, 2.5점 차감 시 -2.5 입력"
+        value=0.0, step=0.5, format="%.1f"
     )
     
     match_result = st.radio(
@@ -195,12 +159,10 @@ with col_input:
             st.warning("선수를 최소 한 명 이상 선택해주세요.")
         else:
             for p in selected_players:
-                # 1. 포인트 반영 (Today와 Total 모두 반영)
                 mask = st.session_state.df["Player"] == p
                 st.session_state.df.loc[mask, "Total_Points"] += match_point
                 st.session_state.df.loc[mask, "Today_Points"] += match_point
                 
-                # 2. 전적 반영 (Today와 Total 모두 반영)
                 if "승리" in match_result:
                     st.session_state.df.loc[mask, "Total_Wins"] += 1
                     st.session_state.df.loc[mask, "Today_Wins"] += 1
